@@ -1,0 +1,11 @@
+# FIVS Laboratory Configuration File
+# Purpose: Sample monitored configuration file for integrity testing.
+
+system_name=FileIntegrityVerificationSystem
+environment=laboratory
+audit_mode=strict
+hash_algorithm=SHA-256
+max_chunk_bytes=65536
+alert_on_mismatch=true
+last_approved_revision=1.0.0
+Integrity test modification

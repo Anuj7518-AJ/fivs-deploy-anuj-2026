@@ -1,0 +1,248 @@
+{% extends "base.html" %}
+
+{% block title %}Verify File Integrity | FIVS{% endblock %}
+{% block page_heading %}Verify File Integrity{% endblock %}
+{% block page_subheading %}Compare current filesystem state against an immutable cryptographic baseline{% endblock %}
+
+{% block content %}
+<!-- Scan Launcher -->
+<div class="fivs-card mb-4">
+  <div class="fivs-card-header">
+    <h2 class="fivs-card-title">Run Integrity Verification Scan</h2>
+    <span class="status-pill status-info">Non-Destructive Audit</span>
+  </div>
+  <div class="fivs-card-body">
+    <div class="row g-3 align-items-end">
+      <div class="col-12 col-md-6">
+        <label class="form-label small text-secondary fw-semibold">Select Trusted Baseline</label>
+        <select id="verifyBaselineSelect" class="form-select fivs-input">
+          {% if baselines %}
+            {% for b in baselines %}
+              <option value="{{ b.id }}" {% if selected_run and selected_run.baseline_id == b.id %}selected{% endif %}>
+                #{{ b.id }} &mdash; {{ b.baseline_name }} ({{ b.hash_algorithm }}, {{ b.file_count }} files)
+              </option>
+            {% endfor %}
+          {% else %}
+            <option value="">No baselines available — create one first</option>
+          {% endif %}
+        </select>
+      </div>
+      <div class="col-12 col-md-3">
+        <button type="button" class="btn btn-primary w-100 fw-semibold" id="runVerifyBtn" {% if not baselines %}disabled{% endif %}>
+          Verify File Integrity
+        </button>
+      </div>
+      <div class="col-12 col-md-3">
+        <label class="form-label small text-secondary fw-semibold">Load Past Scan</label>
+        <select id="pastRunSelect" class="form-select fivs-input">
+          {% for r in runs %}
+            <option value="{{ r.id }}" {% if selected_run and selected_run.id == r.id %}selected{% endif %}>
+              Scan #{{ r.id }} ({{ r.baseline_name }}) &mdash; {{ r.scan_completed_at }}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="alert alert-danger mt-3 py-2 small d-none" id="verifyErrorBox"></div>
+  </div>
+</div>
+
+{% if selected_run %}
+<!-- Run Summary Metrics -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-2">
+    <div class="stat-card stat-blue">
+      <div class="stat-label">Total Checked</div>
+      <div class="stat-value mt-1">{{ selected_run.total_files }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    <div class="stat-card stat-green">
+      <div class="stat-label">Unchanged</div>
+      <div class="stat-value text-success mt-1">{{ selected_run.unchanged_count }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    <div class="stat-card stat-yellow">
+      <div class="stat-label">Modified</div>
+      <div class="stat-value text-warning mt-1">{{ selected_run.modified_count }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    <div class="stat-card stat-red">
+      <div class="stat-label">Missing</div>
+      <div class="stat-value text-danger mt-1">{{ selected_run.missing_count }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    <div class="stat-card stat-cyan">
+      <div class="stat-label">New Files</div>
+      <div class="stat-value text-info mt-1">{{ selected_run.new_file_count }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-2">
+    <div class="stat-card stat-red">
+      <div class="stat-label">Errors</div>
+      <div class="stat-value text-danger mt-1">{{ selected_run.error_count }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- Recommendations & Educational Explanation -->
+<div class="row g-4 mb-4">
+  <div class="col-12 col-lg-7">
+    <div class="fivs-card h-100">
+      <div class="fivs-card-header">
+        <h2 class="fivs-card-title">Security Recommendations (Scan #{{ selected_run.id }})</h2>
+        <div class="d-flex gap-2">
+          <a href="{{ url_for('comparison_page', run_id=selected_run.id) }}" class="btn btn-sm btn-outline-warning">Compare &amp; Review</a>
+          <a href="{{ url_for('reports_page', run_id=selected_run.id) }}" class="btn btn-sm btn-outline-success">Export Report</a>
+        </div>
+      </div>
+      <div class="fivs-card-body">
+        <div class="fw-semibold text-light mb-2">{{ selected_run.recommendations_bundle.overall_summary }}</div>
+        {% for rec in selected_run.recommendations_bundle.recommendations %}
+          <div class="fivs-callout callout-{{ 'green' if rec.severity == 'success' else ('yellow' if rec.severity == 'warning' else ('red' if rec.severity == 'danger' else 'blue')) }} mb-2">
+            <strong>{{ rec.category }}:</strong> {{ rec.message }}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-lg-5">
+    <div class="fivs-card h-100">
+      <div class="fivs-card-header">
+        <h2 class="fivs-card-title">Understanding Integrity Results</h2>
+      </div>
+      <div class="fivs-card-body small text-secondary">
+        <p class="mb-2">{{ selected_run.recommendations_bundle.education }}</p>
+        <div class="fivs-callout callout-yellow text-light mb-0">
+          <strong>Important Distinction:</strong> A <em>MODIFIED</em> result indicates a change in file contents, not necessarily malicious tampering. Always verify expected updates via the File Comparison module.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Results Table -->
+<div class="fivs-card">
+  <div class="fivs-card-header">
+    <h2 class="fivs-card-title">Verification Results &mdash; {{ selected_run.baseline_name }} ({{ selected_run.hash_algorithm }})</h2>
+    <span class="small text-secondary">Completed: {{ selected_run.scan_completed_at }}</span>
+  </div>
+  <div class="table-responsive">
+    <table class="fivs-table">
+      <thead>
+        <tr>
+          <th>File</th>
+          <th>Integrity Status</th>
+          <th>Baseline Hash</th>
+          <th>Current Hash</th>
+          <th>Review Status</th>
+          <th>Details</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in selected_run.results %}
+          <tr>
+            <td>
+              <div class="fw-semibold text-light">{{ item.file_name }}</div>
+              <div class="mono-path small text-secondary">{{ item.file_path }}</div>
+            </td>
+            <td>
+              {% if item.integrity_status == 'UNCHANGED' %}
+                <span class="status-pill status-unchanged">UNCHANGED</span>
+              {% elif item.integrity_status == 'MODIFIED' %}
+                <span class="status-pill status-modified">MODIFIED</span>
+              {% elif item.integrity_status == 'MISSING' %}
+                <span class="status-pill status-missing">MISSING</span>
+              {% elif item.integrity_status == 'NEW FILE' %}
+                <span class="status-pill status-new">NEW FILE</span>
+              {% else %}
+                <span class="status-pill status-error">ERROR</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if item.baseline_hash %}
+                <span class="mono-hash" title="{{ item.baseline_hash }}">{{ item.baseline_hash[:18] }}...</span>
+              {% else %}
+                <span class="text-secondary">N/A</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if item.current_hash %}
+                <span class="mono-hash {% if item.integrity_status == 'MODIFIED' %}hash-changed{% endif %}" title="{{ item.current_hash }}">{{ item.current_hash[:18] }}...</span>
+              {% else %}
+                <span class="text-secondary">N/A</span>
+              {% endif %}
+            </td>
+            <td>
+              <span class="status-pill {% if item.review_status == 'Expected Change' %}status-expected{% elif item.review_status == 'Unexpected Change' %}status-unexpected{% elif item.review_status == 'Reviewed' %}status-reviewed{% else %}status-pending{% endif %}">
+                {{ item.review_status }}
+              </span>
+            </td>
+            <td class="small text-secondary">{{ item.explanation }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="fivs-card">
+  <div class="fivs-card-body text-center py-5 text-secondary">
+    No verification scans have been executed yet. Select a baseline above and click <strong>Verify File Integrity</strong>.
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const runBtn = document.getElementById("runVerifyBtn");
+  const baselineSelect = document.getElementById("verifyBaselineSelect");
+  const pastRunSelect = document.getElementById("pastRunSelect");
+  const errBox = document.getElementById("verifyErrorBox");
+
+  if (runBtn) {
+    runBtn.addEventListener("click", async () => {
+      errBox.classList.add("d-none");
+      const baselineId = baselineSelect.value;
+      if (!baselineId) return;
+      runBtn.disabled = true;
+      runBtn.textContent = "Scanning Files...";
+      try {
+        const resp = await fetch("/api/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ baseline_id: Number(baselineId) })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          errBox.textContent = data.error || "Verification scan failed.";
+          errBox.classList.remove("d-none");
+          runBtn.disabled = false;
+          runBtn.textContent = "Verify File Integrity";
+          return;
+        }
+        window.location.href = `/verification?run_id=${data.verification_run.id}`;
+      } catch {
+        errBox.textContent = "Network error during verification scan.";
+        errBox.classList.remove("d-none");
+        runBtn.disabled = false;
+        runBtn.textContent = "Verify File Integrity";
+      }
+    });
+  }
+
+  if (pastRunSelect) {
+    pastRunSelect.addEventListener("change", () => {
+      if (pastRunSelect.value) {
+        window.location.href = `/verification?run_id=${pastRunSelect.value}`;
+      }
+    });
+  }
+});
+</script>
+{% endblock %}

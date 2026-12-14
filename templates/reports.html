@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+
+{% block title %}Integrity Reports | FIVS{% endblock %}
+{% block page_heading %}Report Generation Center{% endblock %}
+{% block page_subheading %}Export professional PDF, CSV, and structured JSON verification reports from actual scan results{% endblock %}
+
+{% block content %}
+<div class="row g-4 mb-4">
+  <div class="col-12 col-lg-7">
+    <div class="fivs-card h-100">
+      <div class="fivs-card-header">
+        <h2 class="fivs-card-title">Generate Verification Report</h2>
+        <span class="status-pill status-info">PDF &bull; CSV &bull; JSON</span>
+      </div>
+      <div class="fivs-card-body">
+        {% if runs %}
+          <div class="mb-3">
+            <label class="form-label small text-secondary fw-semibold">Select Verification Scan</label>
+            <select id="reportRunSelect" class="form-select fivs-input">
+              {% for r in runs %}
+                <option value="{{ r.id }}" {% if selected_run and selected_run.id == r.id %}selected{% endif %}>
+                  Scan #{{ r.id }} &mdash; {{ r.baseline_name }} ({{ r.hash_algorithm }}) &mdash; {{ r.scan_completed_at }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="row g-2">
+            <div class="col-sm-4">
+              <button type="button" class="btn btn-danger w-100 fw-semibold generate-report-btn" data-format="pdf">
+                Download PDF Report
+              </button>
+            </div>
+            <div class="col-sm-4">
+              <button type="button" class="btn btn-success w-100 fw-semibold generate-report-btn" data-format="csv">
+                Download CSV Report
+              </button>
+            </div>
+            <div class="col-sm-4">
+              <button type="button" class="btn btn-primary w-100 fw-semibold generate-report-btn" data-format="json">
+                Download JSON Report
+              </button>
+            </div>
+          </div>
+          <div class="alert alert-danger mt-3 py-2 small d-none" id="reportErrorBox"></div>
+        {% else %}
+          <div class="text-secondary py-3">
+            No verification runs found. Run an integrity verification scan first before generating reports.
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-5">
+    <div class="fivs-card h-100">
+      <div class="fivs-card-header">
+        <h2 class="fivs-card-title">Included Report Contents</h2>
+      </div>
+      <div class="fivs-card-body small text-secondary">
+        <ul class="mb-0 ps-3">
+          <li class="mb-1"><strong>PDF Executive Report:</strong> Cover banner, baseline metadata, summary counts, detailed file comparison table with full cryptographic hashes, change review statuses, security interpretation, recommendations, and final integrity summary.</li>
+          <li class="mb-1"><strong>CSV Export:</strong> File Name, File Path, Baseline Hash, Current Hash, Integrity Status, Review Status, Verification Time, and Explanation.</li>
+          <li><strong>JSON Export:</strong> Machine-readable audit payload for SIEM ingestion or automated archival.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Generated Reports Archive -->
+<div class="fivs-card">
+  <div class="fivs-card-header">
+    <h2 class="fivs-card-title">Generated Reports Archive ({{ generated_reports | length }})</h2>
+  </div>
+  <div class="table-responsive">
+    <table class="fivs-table">
+      <thead>
+        <tr>
+          <th>Report Filename</th>
+          <th>Format</th>
+          <th>Size</th>
+          <th>Generated At</th>
+          <th class="text-end">Download</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if generated_reports %}
+          {% for rep in generated_reports %}
+            <tr>
+              <td class="mono-path text-light">{{ rep.file_name }}</td>
+              <td>
+                <span class="status-pill {% if rep.format == 'PDF' %}status-missing{% elif rep.format == 'CSV' %}status-unchanged{% else %}status-new{% endif %}">
+                  {{ rep.format }}
+                </span>
+              </td>
+              <td>{{ rep.size_bytes }} B</td>
+              <td class="text-nowrap">{{ rep.created_at }}</td>
+              <td class="text-end">
+                <a href="{{ url_for('api_download_report', filename=rep.file_name) }}" class="btn btn-sm btn-outline-primary">Download</a>
+              </td>
+            </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="5" class="text-center py-4 text-secondary">No reports generated yet.</td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const runSelect = document.getElementById("reportRunSelect");
+  const errBox = document.getElementById("reportErrorBox");
+
+  document.querySelectorAll(".generate-report-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!runSelect) return;
+      errBox.classList.add("d-none");
+      const fmt = btn.getAttribute("data-format");
+      const runId = runSelect.value;
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = `Generating ${fmt.toUpperCase()}...`;
+      try {
+        const resp = await fetch("/api/reports/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ run_id: Number(runId), format: fmt })
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          errBox.textContent = data.error || "Report generation failed.";
+          errBox.classList.remove("d-none");
+          btn.disabled = false;
+          btn.textContent = origText;
+          return;
+        }
+        window.showFivsToast(`${data.format} report generated.`, "success");
+        window.location.href = data.download_url;
+        setTimeout(() => window.location.reload(), 900);
+      } catch {
+        errBox.textContent = "Network error generating report.";
+        errBox.classList.remove("d-none");
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    });
+  });
+});
+</script>
+{% endblock %}

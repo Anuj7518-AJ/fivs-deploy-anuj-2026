@@ -1,0 +1,5 @@
+record_id,department,classification,checksum_policy
+1001,Cybersecurity Lab,Internal,SHA-256
+1002,Digital Forensics,Restricted,SHA-256
+1003,System Audit,Internal,SHA-512
+1004,Incident Response,Confidential,SHA-256

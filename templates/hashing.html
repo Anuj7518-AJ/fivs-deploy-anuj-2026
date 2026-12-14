@@ -1,0 +1,300 @@
+{% extends "base.html" %}
+
+{% block title %}File Hashing | FIVS{% endblock %}
+{% block page_heading %}File Hashing Module{% endblock %}
+{% block page_subheading %}Compute SHA-256 or SHA-512 cryptographic digests in memory-efficient 64 KB chunks{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <div class="col-12 col-lg-5">
+    <div class="fivs-card">
+      <div class="fivs-card-header">
+        <h2 class="fivs-card-title">Target Selection &amp; Algorithm</h2>
+        <span class="status-pill status-info">Chunked Streaming</span>
+      </div>
+      <div class="fivs-card-body">
+        <div class="mb-3">
+          <label class="form-label small text-secondary fw-semibold">Hash Algorithm</label>
+          <select id="hashAlgorithmSelect" class="form-select fivs-input">
+            {% for algo in algorithms %}
+              <option value="{{ algo }}" {% if algo == default_algorithm %}selected{% endif %}>{{ algo }}{% if algo == 'SHA-256' %} (Recommended Default){% endif %}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <ul class="nav nav-pills mb-3 gap-2" role="tablist">
+          <li class="nav-item" role="presentation">
+            <button class="btn btn-sm btn-outline-primary active" id="tabLocalPathBtn" data-bs-toggle="pill" data-bs-target="#paneLocalPath" type="button">Local File / Folder Path</button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button class="btn btn-sm btn-outline-primary" id="tabUploadBtn" data-bs-toggle="pill" data-bs-target="#paneUpload" type="button">Browser File Picker</button>
+          </li>
+        </ul>
+
+        <div class="tab-content">
+          <div class="tab-pane fade show active" id="paneLocalPath">
+            <div class="mb-2 d-flex flex-wrap gap-2">
+              <button type="button" class="btn btn-sm btn-outline-info" id="browseSingleOrMultiBtn">Browse Files</button>
+              <button type="button" class="btn btn-sm btn-outline-info" id="browseFolderBtn">Browse Folder</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="fillSampleFolderBtn">Use Sample Lab Folder</button>
+            </div>
+            <label class="form-label small text-secondary">Target Paths (one per line for multiple files or folders)</label>
+            <textarea id="localPathsInput" rows="4" class="form-control fivs-input mono-path" placeholder="e.g. {{ sample_dir }}">{{ sample_dir }}\config.txt</textarea>
+            <div class="form-check mt-2">
+              <input class="form-check-input" type="checkbox" id="recursiveScanCheck" checked>
+              <label class="form-check-label small text-secondary" for="recursiveScanCheck">
+                Scan directories recursively
+              </label>
+            </div>
+            <button type="button" class="btn btn-primary w-100 mt-3 fw-semibold" id="calculateLocalHashBtn">
+              Calculate File Hash
+            </button>
+          </div>
+
+          <div class="tab-pane fade" id="paneUpload">
+            <div class="fivs-dropzone mb-3" id="uploadDropzone">
+              <div class="fw-semibold text-light mb-1">Drop files here or click to select</div>
+              <div class="small text-secondary">Supports single or multiple files (streamed safely without execution)</div>
+              <input type="file" id="browserFileInput" class="d-none" multiple>
+            </div>
+            <div class="small text-info mb-2" id="selectedUploadCount">No files selected.</div>
+            <button type="button" class="btn btn-primary w-100 fw-semibold" id="calculateUploadHashBtn">
+              Calculate File Hash
+            </button>
+          </div>
+        </div>
+
+        <div class="alert alert-danger mt-3 py-2 small d-none" id="hashingErrorAlert"></div>
+
+        <div class="fivs-callout callout-blue mt-3">
+          <div class="fw-semibold text-light mb-1">About Chunked Hashing</div>
+          <div class="small text-secondary">
+            Files are opened in strict read-only binary mode and processed in 64 KB chunks, allowing gigabyte-scale
+            files to be hashed safely without exhausting system RAM or executing file contents.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-7">
+    <div class="fivs-card h-100">
+      <div class="fivs-card-header">
+        <h2 class="fivs-card-title">Calculated Cryptographic Digests</h2>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-sm btn-outline-success d-none" id="exportHashJsonBtn">Export JSON</button>
+          <button type="button" class="btn btn-sm btn-outline-info d-none" id="exportHashCsvBtn">Export CSV</button>
+        </div>
+      </div>
+      <div class="fivs-card-body">
+        <div id="hashingResultsEmpty" class="text-center py-5 text-secondary">
+          Select one or more files or a directory and click <strong>Calculate File Hash</strong> to inspect metadata and digests.
+        </div>
+        <div id="hashingResultsList" class="d-none"></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const sampleDir = {{ sample_dir | tojson }};
+  const algoEl = document.getElementById("hashAlgorithmSelect");
+  const pathsInput = document.getElementById("localPathsInput");
+  const recursiveEl = document.getElementById("recursiveScanCheck");
+  const errorEl = document.getElementById("hashingErrorAlert");
+  const emptyEl = document.getElementById("hashingResultsEmpty");
+  const listEl = document.getElementById("hashingResultsList");
+  const exportJsonBtn = document.getElementById("exportHashJsonBtn");
+  const exportCsvBtn = document.getElementById("exportHashCsvBtn");
+
+  const dropzone = document.getElementById("uploadDropzone");
+  const fileInput = document.getElementById("browserFileInput");
+  const uploadCountEl = document.getElementById("selectedUploadCount");
+  let lastResults = [];
+
+  document.getElementById("fillSampleFolderBtn").addEventListener("click", () => {
+    pathsInput.value = sampleDir;
+  });
+
+  document.getElementById("browseSingleOrMultiBtn").addEventListener("click", () => {
+    window.openPathBrowser({
+      mode: "files",
+      initialPath: sampleDir,
+      onConfirm: (chosen) => {
+        pathsInput.value = chosen.join("\n");
+      }
+    });
+  });
+
+  document.getElementById("browseFolderBtn").addEventListener("click", () => {
+    window.openPathBrowser({
+      mode: "folder",
+      initialPath: sampleDir,
+      onConfirm: (chosen) => {
+        pathsInput.value = chosen.join("\n");
+      }
+    });
+  });
+
+  dropzone.addEventListener("click", () => fileInput.click());
+  dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+  dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropzone.classList.remove("dragover");
+    if (e.dataTransfer.files.length) {
+      fileInput.files = e.dataTransfer.files;
+      uploadCountEl.textContent = `${fileInput.files.length} file(s) ready to hash.`;
+    }
+  });
+  fileInput.addEventListener("change", () => {
+    uploadCountEl.textContent = fileInput.files.length
+      ? `${fileInput.files.length} file(s) ready to hash.`
+      : "No files selected.";
+  });
+
+  function renderHashResults(data) {
+    lastResults = data.results || [];
+    if (!lastResults.length) {
+      emptyEl.classList.remove("d-none");
+      listEl.classList.add("d-none");
+      exportJsonBtn.classList.add("d-none");
+      exportCsvBtn.classList.add("d-none");
+      return;
+    }
+    emptyEl.classList.add("d-none");
+    listEl.classList.remove("d-none");
+    exportJsonBtn.classList.remove("d-none");
+    exportCsvBtn.classList.remove("d-none");
+
+    let html = `<div class="d-flex justify-content-between align-items-center mb-3 small text-secondary">
+      <span>Hashed <strong class="text-light">${data.total_hashed}</strong> file(s) using <strong class="text-info">${window.escapeHtml(data.algorithm)}</strong></span>
+      ${data.error_count ? `<span class="text-danger">${data.error_count} error(s)</span>` : ""}
+    </div>`;
+
+    lastResults.forEach((item) => {
+      html += `
+        <div class="p-3 mb-3 rounded-3 border border-secondary-subtle bg-dark bg-opacity-50">
+          <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+            <div>
+              <div class="fw-bold text-light">${window.escapeHtml(item.file_name)}</div>
+              <div class="mono-path small text-secondary">${window.escapeHtml(item.file_path)}</div>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-primary copy-hash-btn" data-hash="${window.escapeHtml(item.hash_value)}">
+              Copy Hash
+            </button>
+          </div>
+          <div class="row g-2 small mb-2 text-secondary">
+            <div class="col-sm-4"><strong>Size:</strong> ${window.escapeHtml(item.file_size_human)} (${item.file_size} B)</div>
+            <div class="col-sm-4"><strong>Type:</strong> ${window.escapeHtml(item.file_type)}</div>
+            <div class="col-sm-4"><strong>Modified:</strong> ${window.escapeHtml(item.modified_time)}</div>
+          </div>
+          <div class="small text-secondary mb-1">${window.escapeHtml(item.algorithm)} Digest:</div>
+          <div class="mono-hash w-100">${window.escapeHtml(item.hash_value)}</div>
+        </div>
+      `;
+    });
+
+    if (data.errors && data.errors.length) {
+      data.errors.forEach((err) => {
+        html += `<div class="fivs-callout callout-red mb-2 small">
+          <strong>Error (${window.escapeHtml(err.file_path)}):</strong> ${window.escapeHtml(err.error)}
+        </div>`;
+      });
+    }
+
+    listEl.innerHTML = html;
+    listEl.querySelectorAll(".copy-hash-btn").forEach((btn) => {
+      btn.addEventListener("click", () => window.copyTextToClipboard(btn.getAttribute("data-hash"), "Hash"));
+    });
+  }
+
+  document.getElementById("calculateLocalHashBtn").addEventListener("click", async () => {
+    errorEl.classList.add("d-none");
+    const lines = pathsInput.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    if (!lines.length) {
+      errorEl.textContent = "Enter or browse at least one file or folder path.";
+      errorEl.classList.remove("d-none");
+      return;
+    }
+    try {
+      const resp = await fetch("/api/hash", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          paths: lines,
+          algorithm: algoEl.value,
+          recursive: recursiveEl.checked
+        })
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        errorEl.textContent = data.error || (data.errors && data.errors[0]?.error) || "Failed to hash target.";
+        errorEl.classList.remove("d-none");
+        return;
+      }
+      renderHashResults(data);
+      window.showFivsToast(`Calculated ${data.algorithm} hash for ${data.total_hashed} file(s).`, "success");
+    } catch {
+      errorEl.textContent = "Request failed while hashing files.";
+      errorEl.classList.remove("d-none");
+    }
+  });
+
+  document.getElementById("calculateUploadHashBtn").addEventListener("click", async () => {
+    errorEl.classList.add("d-none");
+    if (!fileInput.files.length) {
+      errorEl.textContent = "Select one or more files first.";
+      errorEl.classList.remove("d-none");
+      return;
+    }
+    const fd = new FormData();
+    fd.append("algorithm", algoEl.value);
+    Array.from(fileInput.files).forEach((f) => fd.append("files", f));
+    try {
+      const resp = await fetch("/api/hash", { method: "POST", body: fd });
+      const data = await resp.json();
+      if (!resp.ok) {
+        errorEl.textContent = data.error || "Failed to hash uploaded files.";
+        errorEl.classList.remove("d-none");
+        return;
+      }
+      renderHashResults(data);
+      window.showFivsToast(`Calculated ${data.algorithm} hash for ${data.total_hashed} file(s).`, "success");
+    } catch {
+      errorEl.textContent = "Upload hashing request failed.";
+      errorEl.classList.remove("d-none");
+    }
+  });
+
+  function triggerDownload(filename, content, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  exportJsonBtn.addEventListener("click", () => {
+    if (!lastResults.length) return;
+    triggerDownload("fivs_hashes.json", JSON.stringify(lastResults, null, 2), "application/json");
+  });
+
+  exportCsvBtn.addEventListener("click", () => {
+    if (!lastResults.length) return;
+    const cols = ["File Name", "File Path", "Size (Bytes)", "File Type", "Modified Time", "Algorithm", "Hash"];
+    const rows = [cols.join(",")];
+    lastResults.forEach((r) => {
+      rows.push([r.file_name, r.file_path, r.file_size, r.file_type, r.modified_time, r.algorithm, r.hash_value]
+        .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","));
+    });
+    triggerDownload("fivs_hashes.csv", rows.join("\n"), "text/csv");
+  });
+});
+</script>
+{% endblock %}

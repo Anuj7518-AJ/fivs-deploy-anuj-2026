@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard | FIVS{% endblock %}
+{% block page_heading %}Security Monitoring Dashboard{% endblock %}
+{% block page_subheading %}Real-time integrity posture derived from recorded baselines and verification scans{% endblock %}
+
+{% block content %}
+<!-- Summary Metric Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-12 col-sm-6 col-xl-2">
+    <div class="stat-card stat-blue">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="stat-label">Monitored Files</span>
+        <span class="stat-icon blue">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/>
+            <polyline points="13 2 13 9 20 9"/>
+          </svg>
+        </span>
+      </div>
+      <div class="stat-value">{{ summary.total_files }}</div>
+      <div class="small text-secondary mt-1">In active scope</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-2">
+    <div class="stat-card stat-green">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="stat-label">Verified Files</span>
+        <span class="stat-icon green">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+            <polyline points="22 4 12 14.01 9 11.01"/>
+          </svg>
+        </span>
+      </div>
+      <div class="stat-value text-success">{{ summary.verified_files }}</div>
+      <div class="small text-secondary mt-1">Hash matches baseline</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-2">
+    <div class="stat-card stat-yellow">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="stat-label">Modified Files</span>
+        <span class="stat-icon yellow">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </span>
+      </div>
+      <div class="stat-value text-warning">{{ summary.modified_files }}</div>
+      <div class="small text-secondary mt-1">Hash mismatch</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-2">
+    <div class="stat-card stat-red">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="stat-label">Missing Files</span>
+        <span class="stat-icon red">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/>
+            <line x1="9" y1="9" x2="15" y2="15"/>
+          </svg>
+        </span>
+      </div>
+      <div class="stat-value text-danger">{{ summary.missing_files }}</div>
+      <div class="small text-secondary mt-1">Not found on disk</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-2">
+    <div class="stat-card stat-cyan">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="stat-label">Newly Detected</span>
+        <span class="stat-icon cyan">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/>
+          </svg>
+        </span>
+      </div>
+      <div class="stat-value text-info">{{ summary.new_files }}</div>
+      <div class="small text-secondary mt-1">Unbaselined files</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-2">
+    <div class="stat-card stat-blue">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="stat-label">Last Verification</span>
+        <span class="stat-icon blue">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+          </svg>
+        </span>
+      </div>
+      <div class="stat-value-sm mt-1">{{ summary.last_verification_time }}</div>
+      <div class="small text-secondary mt-1">
+        {% if summary.error_files > 0 %}
+          <span class="text-danger">{{ summary.error_files }} read error(s)</span>
+        {% else %}
+          Baseline: {{ summary.baseline_name }}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Chart + System Status Row -->
+<div class="row g-4 mb-4">
+  <div class="col-12 col-lg-5">
+    <div class="fivs-card h-100">
+      <div class="fivs-card-header">
+        <h2 class="fivs-card-title">Integrity Overview</h2>
+        <a href="{{ url_for('verification_page') }}" class="btn btn-sm btn-outline-primary">Run Scan</a>
+      </div>
+      <div class="fivs-card-body d-flex flex-column justify-content-center">
+        <div style="height: 270px; position: relative;">
+          <canvas id="integrityOverviewChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12 col-lg-7">
+    <div class="fivs-card h-100">
+      <div class="fivs-card-header">
+        <h2 class="fivs-card-title">System Status &amp; Security Assessment</h2>
+        <span class="status-pill status-{{ monitoring_badge }}">{{ monitoring_status }}</span>
+      </div>
+      <div class="fivs-card-body">
+        <div class="row g-3 mb-3">
+          <div class="col-sm-6">
+            <div class="p-3 rounded-3 border border-secondary-subtle bg-dark bg-opacity-50">
+              <div class="small text-secondary text-uppercase fw-semibold">Hashing Algorithm</div>
+              <div class="fw-bold text-light mt-1">{{ summary.current_algorithm }}</div>
+            </div>
+          </div>
+          <div class="col-sm-6">
+            <div class="p-3 rounded-3 border border-secondary-subtle bg-dark bg-opacity-50">
+              <div class="small text-secondary text-uppercase fw-semibold">Active Baseline</div>
+              <div class="fw-bold text-light mt-1">{{ summary.baseline_name }}</div>
+            </div>
+          </div>
+          <div class="col-sm-6">
+            <div class="p-3 rounded-3 border border-secondary-subtle bg-dark bg-opacity-50">
+              <div class="small text-secondary text-uppercase fw-semibold">Baseline Creation Date</div>
+              <div class="fw-bold text-light mt-1">{{ summary.baseline_created_at }}</div>
+            </div>
+          </div>
+          <div class="col-sm-6">
+            <div class="p-3 rounded-3 border border-secondary-subtle bg-dark bg-opacity-50">
+              <div class="small text-secondary text-uppercase fw-semibold">Last Scan Date</div>
+              <div class="fw-bold text-light mt-1">{{ summary.last_scan_date }}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="fivs-callout callout-blue mb-3">
+          <div class="fw-semibold text-light mb-1">Security Guidance</div>
+          <div class="text-secondary small">{{ recommendations_bundle.overall_summary }}</div>
+          {% if recommendations_bundle.recommendations %}
+            <ul class="mb-0 mt-2 ps-3 small text-light">
+              {% for rec in recommendations_bundle.recommendations %}
+                <li class="mb-1"><strong>{{ rec.category }}:</strong> {{ rec.message }}</li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+          <a href="{{ url_for('baselines_page') }}" class="btn btn-primary btn-sm">Manage Baselines</a>
+          <a href="{{ url_for('hashing_page') }}" class="btn btn-outline-info btn-sm">Hash Files</a>
+          <a href="{{ url_for('comparison_page') }}" class="btn btn-outline-warning btn-sm">Review Changes</a>
+          <a href="{{ url_for('reports_page') }}" class="btn btn-outline-success btn-sm">Generate Report</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Recent Activity Table -->
+<div class="fivs-card">
+  <div class="fivs-card-header">
+    <h2 class="fivs-card-title">Recent Integrity &amp; Audit Activity</h2>
+    <a href="{{ url_for('audit_logs_page') }}" class="btn btn-sm btn-outline-secondary">View Full Audit Log</a>
+  </div>
+  <div class="table-responsive">
+    <table class="fivs-table">
+      <thead>
+        <tr>
+          <th>File / Target</th>
+          <th>Event Type</th>
+          <th>Previous Hash</th>
+          <th>Current Hash</th>
+          <th>Detection Time</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if recent_events %}
+          {% for evt in recent_events %}
+            <tr>
+              <td>
+                <div class="fw-semibold text-light">
+                  {{ evt.file_path.split('\\')[-1].split('/')[-1] if evt.file_path else 'System' }}
+                </div>
+                <div class="mono-path small text-secondary">{{ evt.file_path or '—' }}</div>
+              </td>
+              <td>{{ evt.event_type }}</td>
+              <td>
+                {% if evt.previous_hash %}
+                  <span class="mono-hash" title="{{ evt.previous_hash }}">{{ evt.previous_hash[:16] }}...</span>
+                {% else %}
+                  <span class="text-secondary">—</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if evt.current_hash %}
+                  <span class="mono-hash" title="{{ evt.current_hash }}">{{ evt.current_hash[:16] }}...</span>
+                {% else %}
+                  <span class="text-secondary">—</span>
+                {% endif %}
+              </td>
+              <td class="text-nowrap">{{ evt.event_timestamp }}</td>
+              <td>
+                {% set res = evt.result | upper %}
+                {% if res in ['UNCHANGED', 'SUCCESS', 'COMPLETED', 'EXPECTED CHANGE'] %}
+                  <span class="status-pill status-unchanged">{{ evt.result }}</span>
+                {% elif res in ['MODIFIED', 'PENDING REVIEW', 'STARTED'] %}
+                  <span class="status-pill status-modified">{{ evt.result }}</span>
+                {% elif res in ['MISSING', 'ERROR', 'UNEXPECTED CHANGE'] %}
+                  <span class="status-pill status-missing">{{ evt.result }}</span>
+                {% else %}
+                  <span class="status-pill status-new">{{ evt.result }}</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="6" class="text-center py-4 text-secondary">
+              No integrity events recorded yet. Create a baseline or calculate a file hash to begin monitoring.
+            </td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    window.initIntegrityChart("integrityOverviewChart", {
+      verified: {{ summary.verified_files | int }},
+      modified: {{ summary.modified_files | int }},
+      missing: {{ summary.missing_files | int }},
+      newFiles: {{ summary.new_files | int }}
+    });
+  });
+</script>
+{% endblock %}

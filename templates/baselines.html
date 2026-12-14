@@ -1,0 +1,379 @@
+{% extends "base.html" %}
+
+{% block title %}Baselines | FIVS{% endblock %}
+{% block page_heading %}Baseline Management{% endblock %}
+{% block page_subheading %}Create, inspect, rename, export, and import trusted cryptographic baselines{% endblock %}
+
+{% block content %}
+<div class="row g-4 mb-4">
+  <!-- Create Baseline Form -->
+  <div class="col-12 col-lg-7">
+    <div class="fivs-card h-100">
+      <div class="fivs-card-header">
+        <h2 class="fivs-card-title">Create New Trusted Baseline</h2>
+        <span class="status-pill status-unchanged">Immutable Snapshot</span>
+      </div>
+      <div class="fivs-card-body">
+        <div class="row g-3">
+          <div class="col-md-7">
+            <label class="form-label small text-secondary fw-semibold">Baseline Name</label>
+            <input type="text" id="baselineNameInput" class="form-control fivs-input" placeholder="e.g. Lab Sample Files Baseline">
+          </div>
+          <div class="col-md-5">
+            <label class="form-label small text-secondary fw-semibold">Hashing Algorithm</label>
+            <select id="baselineAlgoSelect" class="form-select fivs-input">
+              {% for algo in algorithms %}
+                <option value="{{ algo }}" {% if algo == 'SHA-256' %}selected{% endif %}>{{ algo }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-12">
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-1 gap-2">
+              <label class="form-label small text-secondary fw-semibold mb-0">Target Folder or Selected Files</label>
+              <div class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-outline-info" id="browseBaselineFolderBtn">Select Folder</button>
+                <button type="button" class="btn btn-sm btn-outline-info" id="browseBaselineFilesBtn">Select Specific Files</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="useSampleBaselineDirBtn">Sample Lab Folder</button>
+              </div>
+            </div>
+            <input type="text" id="baselineFolderInput" class="form-control fivs-input mono-path mb-2" value="{{ sample_dir }}" placeholder="Folder path (recursive scan)">
+            <textarea id="baselineSelectedFilesInput" rows="2" class="form-control fivs-input mono-path d-none" placeholder="Selected specific file paths (one per line)"></textarea>
+            <div class="small text-secondary" id="baselineScopeNote">Mode: Recursive folder baseline (detects modified, missing, and new files).</div>
+          </div>
+        </div>
+        <div class="alert alert-danger mt-3 py-2 small d-none" id="createBaselineError"></div>
+        <button type="button" class="btn btn-primary mt-3 fw-semibold" id="createBaselineBtn">
+          Generate &amp; Save Baseline
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import Baseline JSON -->
+  <div class="col-12 col-lg-5">
+    <div class="fivs-card h-100">
+      <div class="fivs-card-header">
+        <h2 class="fivs-card-title">Import Baseline (JSON)</h2>
+        <span class="status-pill status-info">Portability</span>
+      </div>
+      <div class="fivs-card-body">
+        <div class="mb-3">
+          <label class="form-label small text-secondary fw-semibold">Optional Override Name</label>
+          <input type="text" id="importOverrideName" class="form-control fivs-input" placeholder="Leave blank to keep exported name">
+        </div>
+        <div class="mb-3">
+          <label class="form-label small text-secondary fw-semibold">Select Exported Baseline JSON File</label>
+          <input type="file" id="importBaselineFile" accept=".json,application/json" class="form-control fivs-input">
+        </div>
+        <div class="alert alert-danger py-2 small d-none" id="importBaselineError"></div>
+        <button type="button" class="btn btn-outline-info w-100 fw-semibold" id="importBaselineBtn">
+          Import JSON Baseline
+        </button>
+        <div class="fivs-callout callout-blue mt-3 small text-secondary">
+          Existing baselines are preserved across verification scans and application restarts. Verification never overwrites a baseline.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Existing Baselines Table -->
+<div class="fivs-card">
+  <div class="fivs-card-header">
+    <h2 class="fivs-card-title">Saved Baselines ({{ baselines | length }})</h2>
+  </div>
+  <div class="table-responsive">
+    <table class="fivs-table">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Baseline Name</th>
+          <th>Monitored Root Path</th>
+          <th>Algorithm</th>
+          <th>Files</th>
+          <th>Created Date</th>
+          <th>Last Verified</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if baselines %}
+          {% for b in baselines %}
+            <tr>
+              <td class="fw-bold">#{{ b.id }}</td>
+              <td>
+                <div class="fw-semibold text-light">{{ b.baseline_name }}</div>
+                <div class="small text-secondary">Scope: {{ b.scan_mode }}</div>
+              </td>
+              <td><span class="mono-path small">{{ b.root_directory }}</span></td>
+              <td><span class="status-pill status-info">{{ b.hash_algorithm }}</span></td>
+              <td class="fw-bold">{{ b.file_count }}</td>
+              <td class="text-nowrap">{{ b.created_at }}</td>
+              <td class="text-nowrap">{{ b.last_verified_at or 'Not yet scanned' }}</td>
+              <td class="text-end text-nowrap">
+                <button type="button" class="btn btn-sm btn-outline-light view-baseline-btn" data-id="{{ b.id }}">Inspect</button>
+                <button type="button" class="btn btn-sm btn-outline-warning rename-baseline-btn" data-id="{{ b.id }}" data-name="{{ b.baseline_name }}">Rename</button>
+                <a href="{{ url_for('api_export_baseline', baseline_id=b.id) }}" class="btn btn-sm btn-outline-success">Export JSON</a>
+                <button type="button" class="btn btn-sm btn-outline-danger delete-baseline-btn" data-id="{{ b.id }}" data-name="{{ b.baseline_name }}">Delete</button>
+              </td>
+            </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="8" class="text-center py-4 text-secondary">
+              No baselines have been created yet. Use the form above to snapshot a folder or file set.
+            </td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Inspect Baseline Modal -->
+<div class="modal fade" id="inspectBaselineModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content fivs-modal">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold" id="inspectModalTitle">Baseline Contents</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="inspectModalBody">Loading...</div>
+    </div>
+  </div>
+</div>
+
+<!-- Rename Modal -->
+<div class="modal fade" id="renameBaselineModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content fivs-modal">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold">Rename Baseline</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="renameBaselineId">
+        <label class="form-label small text-secondary">New Baseline Name</label>
+        <input type="text" id="renameBaselineInput" class="form-control fivs-input">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-warning fw-semibold" id="confirmRenameBtn">Save Name</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+<div class="modal fade" id="deleteBaselineModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content fivs-modal">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold text-danger">Confirm Baseline Deletion</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="deleteBaselineId">
+        <p class="mb-1">Are you sure you want to delete baseline <strong id="deleteBaselineLabel"></strong>?</p>
+        <p class="small text-secondary mb-0">This removes the baseline record and its verification history from the FIVS database. Monitored files on disk will not be touched.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-danger fw-semibold" id="confirmDeleteBtn">Delete Baseline</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const sampleDir = {{ sample_dir | tojson }};
+  const folderInput = document.getElementById("baselineFolderInput");
+  const filesInput = document.getElementById("baselineSelectedFilesInput");
+  const scopeNote = document.getElementById("baselineScopeNote");
+  const createErr = document.getElementById("createBaselineError");
+  const importErr = document.getElementById("importBaselineError");
+  let useSpecificFiles = false;
+
+  document.getElementById("useSampleBaselineDirBtn").addEventListener("click", () => {
+    useSpecificFiles = false;
+    filesInput.classList.add("d-none");
+    folderInput.classList.remove("d-none");
+    folderInput.value = sampleDir;
+    scopeNote.textContent = "Mode: Recursive folder baseline (detects modified, missing, and new files).";
+  });
+
+  document.getElementById("browseBaselineFolderBtn").addEventListener("click", () => {
+    window.openPathBrowser({
+      mode: "folder",
+      initialPath: folderInput.value || sampleDir,
+      onConfirm: (chosen) => {
+        useSpecificFiles = false;
+        filesInput.classList.add("d-none");
+        folderInput.classList.remove("d-none");
+        folderInput.value = chosen[0];
+        scopeNote.textContent = "Mode: Recursive folder baseline (detects modified, missing, and new files).";
+      }
+    });
+  });
+
+  document.getElementById("browseBaselineFilesBtn").addEventListener("click", () => {
+    window.openPathBrowser({
+      mode: "files",
+      initialPath: folderInput.value || sampleDir,
+      onConfirm: (chosen) => {
+        useSpecificFiles = true;
+        folderInput.classList.add("d-none");
+        filesInput.classList.remove("d-none");
+        filesInput.value = chosen.join("\n");
+        scopeNote.textContent = `Mode: Explicit file selection (${chosen.length} file(s) selected).`;
+      }
+    });
+  });
+
+  document.getElementById("createBaselineBtn").addEventListener("click", async () => {
+    createErr.classList.add("d-none");
+    const name = document.getElementById("baselineNameInput").value.trim();
+    const algo = document.getElementById("baselineAlgoSelect").value;
+    if (!name) {
+      createErr.textContent = "Please provide a baseline name.";
+      createErr.classList.remove("d-none");
+      return;
+    }
+
+    const body = { baseline_name: name, algorithm: algo };
+    if (useSpecificFiles) {
+      body.selected_files = filesInput.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    } else {
+      body.target_path = folderInput.value.trim();
+    }
+
+    try {
+      const resp = await fetch("/api/baselines", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        createErr.textContent = data.error || "Failed to create baseline.";
+        createErr.classList.remove("d-none");
+        return;
+      }
+      window.location.reload();
+    } catch {
+      createErr.textContent = "Network error creating baseline.";
+      createErr.classList.remove("d-none");
+    }
+  });
+
+  document.getElementById("importBaselineBtn").addEventListener("click", async () => {
+    importErr.classList.add("d-none");
+    const fileInput = document.getElementById("importBaselineFile");
+    if (!fileInput.files.length) {
+      importErr.textContent = "Select a JSON baseline file to import.";
+      importErr.classList.remove("d-none");
+      return;
+    }
+    const fd = new FormData();
+    fd.append("file", fileInput.files[0]);
+    const overrideName = document.getElementById("importOverrideName").value.trim();
+    if (overrideName) fd.append("baseline_name", overrideName);
+
+    try {
+      const resp = await fetch("/api/baselines/import", { method: "POST", body: fd });
+      const data = await resp.json();
+      if (!resp.ok) {
+        importErr.textContent = data.error || "Import failed.";
+        importErr.classList.remove("d-none");
+        return;
+      }
+      window.location.reload();
+    } catch {
+      importErr.textContent = "Request failed during import.";
+      importErr.classList.remove("d-none");
+    }
+  });
+
+  document.querySelectorAll(".view-baseline-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-id");
+      const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById("inspectBaselineModal"));
+      const bodyEl = document.getElementById("inspectModalBody");
+      bodyEl.innerHTML = "Loading baseline files...";
+      modal.show();
+      const resp = await fetch(`/api/baselines/${id}`);
+      const data = await resp.json();
+      if (!resp.ok) {
+        bodyEl.innerHTML = `<div class="alert alert-danger">${window.escapeHtml(data.error)}</div>`;
+        return;
+      }
+      const b = data.baseline;
+      document.getElementById("inspectModalTitle").textContent = `${b.baseline_name} (${b.hash_algorithm})`;
+      let rows = b.files.map((f) => `
+        <tr>
+          <td><strong>${window.escapeHtml(f.file_name)}</strong><div class="mono-path small text-secondary">${window.escapeHtml(f.relative_path)}</div></td>
+          <td>${f.file_size} B</td>
+          <td class="text-nowrap">${window.escapeHtml(f.modified_time)}</td>
+          <td><span class="mono-hash">${window.escapeHtml(f.hash_value)}</span></td>
+        </tr>
+      `).join("");
+      bodyEl.innerHTML = `
+        <div class="small text-secondary mb-2">Root: <span class="mono-path">${window.escapeHtml(b.root_directory)}</span> &bull; Created: ${window.escapeHtml(b.created_at)}</div>
+        <div class="table-responsive">
+          <table class="fivs-table">
+            <thead><tr><th>File</th><th>Size</th><th>Modified Time</th><th>Recorded Hash</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      `;
+    });
+  });
+
+  document.querySelectorAll(".rename-baseline-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.getElementById("renameBaselineId").value = btn.getAttribute("data-id");
+      document.getElementById("renameBaselineInput").value = btn.getAttribute("data-name");
+      bootstrap.Modal.getOrCreateInstance(document.getElementById("renameBaselineModal")).show();
+    });
+  });
+
+  document.getElementById("confirmRenameBtn").addEventListener("click", async () => {
+    const id = document.getElementById("renameBaselineId").value;
+    const newName = document.getElementById("renameBaselineInput").value.trim();
+    const resp = await fetch(`/api/baselines/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ baseline_name: newName })
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      window.showFivsToast(data.error || "Rename failed.", "danger");
+      return;
+    }
+    window.location.reload();
+  });
+
+  document.querySelectorAll(".delete-baseline-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.getElementById("deleteBaselineId").value = btn.getAttribute("data-id");
+      document.getElementById("deleteBaselineLabel").textContent = btn.getAttribute("data-name");
+      bootstrap.Modal.getOrCreateInstance(document.getElementById("deleteBaselineModal")).show();
+    });
+  });
+
+  document.getElementById("confirmDeleteBtn").addEventListener("click", async () => {
+    const id = document.getElementById("deleteBaselineId").value;
+    const resp = await fetch(`/api/baselines/${id}`, { method: "DELETE" });
+    if (!resp.ok) {
+      const data = await resp.json();
+      window.showFivsToast(data.error || "Delete failed.", "danger");
+      return;
+    }
+    window.location.reload();
+  });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+
+{% block title %}Security Audit Log | FIVS{% endblock %}
+{% block page_heading %}Security Audit Log{% endblock %}
+{% block page_subheading %}Immutable SQLite trail of baseline creation, hashing, scans, detections, reviews, and reports{% endblock %}
+
+{% block content %}
+<div class="fivs-card mb-4">
+  <div class="fivs-card-body">
+    <form method="GET" action="{{ url_for('audit_logs_page') }}" class="row g-3 align-items-end">
+      <div class="col-md-2">
+        <label class="form-label small text-secondary">Date From</label>
+        <input type="date" name="date_from" value="{{ filters.date_from }}" class="form-control fivs-input">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small text-secondary">Date To</label>
+        <input type="date" name="date_to" value="{{ filters.date_to }}" class="form-control fivs-input">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small text-secondary">Event Type</label>
+        <select name="event_type" class="form-select fivs-input">
+          <option value="ALL">All Event Types</option>
+          {% for et in event_types %}
+            <option value="{{ et }}" {% if filters.event_type == et %}selected{% endif %}>{{ et }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small text-secondary">File Name / Path</label>
+        <input type="text" name="file_query" value="{{ filters.file_query }}" class="form-control fivs-input" placeholder="e.g. config.txt">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small text-secondary">Status / Result</label>
+        <select name="status_query" class="form-select fivs-input">
+          <option value="ALL" {% if filters.status_query == 'ALL' %}selected{% endif %}>All Statuses</option>
+          {% for st in ['SUCCESS', 'MODIFIED', 'MISSING', 'NEW FILE', 'ERROR', 'Expected Change', 'Unexpected Change', 'PDF', 'CSV', 'JSON'] %}
+            <option value="{{ st }}" {% if filters.status_query == st %}selected{% endif %}>{{ st }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-1 d-grid">
+        <button type="submit" class="btn btn-primary">Filter</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="fivs-card">
+  <div class="fivs-card-header">
+    <h2 class="fivs-card-title">Audit Events ({{ logs | length }})</h2>
+    <a href="{{ url_for('audit_logs_page') }}" class="btn btn-sm btn-outline-secondary">Reset Filters</a>
+  </div>
+  <div class="table-responsive">
+    <table class="fivs-table">
+      <thead>
+        <tr>
+          <th>Event ID</th>
+          <th>Event Type</th>
+          <th>Date &amp; Time</th>
+          <th>File Path</th>
+          <th>Previous Hash</th>
+          <th>Current Hash</th>
+          <th>Result</th>
+          <th>Explanation</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if logs %}
+          {% for log in logs %}
+            <tr>
+              <td class="fw-bold">#{{ log.id }}</td>
+              <td class="fw-semibold text-light text-nowrap">{{ log.event_type }}</td>
+              <td class="text-nowrap">{{ log.event_timestamp }}</td>
+              <td><span class="mono-path small">{{ log.file_path or '—' }}</span></td>
+              <td>
+                {% if log.previous_hash %}
+                  <span class="mono-hash" title="{{ log.previous_hash }}">{{ log.previous_hash[:16] }}...</span>
+                {% else %}
+                  <span class="text-secondary">—</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if log.current_hash %}
+                  <span class="mono-hash" title="{{ log.current_hash }}">{{ log.current_hash[:16] }}...</span>
+                {% else %}
+                  <span class="text-secondary">—</span>
+                {% endif %}
+              </td>
+              <td>
+                {% set res = log.result | upper %}
+                {% if res in ['SUCCESS', 'COMPLETED', 'EXPECTED CHANGE', 'UNCHANGED'] %}
+                  <span class="status-pill status-unchanged">{{ log.result }}</span>
+                {% elif res in ['MODIFIED', 'STARTED', 'PENDING REVIEW'] %}
+                  <span class="status-pill status-modified">{{ log.result }}</span>
+                {% elif res in ['MISSING', 'ERROR', 'UNEXPECTED CHANGE'] %}
+                  <span class="status-pill status-missing">{{ log.result }}</span>
+                {% else %}
+                  <span class="status-pill status-new">{{ log.result }}</span>
+                {% endif %}
+              </td>
+              <td class="small text-secondary">{{ log.explanation or '—' }}</td>
+            </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="8" class="text-center py-4 text-secondary">No audit log entries match your current filter criteria.</td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

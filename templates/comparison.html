@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+
+{% block title %}File Comparison &amp; Review | FIVS{% endblock %}
+{% block page_heading %}File Comparison &amp; Change Review{% endblock %}
+{% block page_subheading %}Compare baseline vs current hashes, sizes, timestamps, and record analyst review decisions{% endblock %}
+
+{% block content %}
+<div class="fivs-card mb-4">
+  <div class="fivs-card-body">
+    <form method="GET" action="{{ url_for('comparison_page') }}" class="row g-3 align-items-end">
+      <div class="col-md-5">
+        <label class="form-label small text-secondary fw-semibold">Verification Run</label>
+        <select name="run_id" class="form-select fivs-input">
+          {% for r in runs %}
+            <option value="{{ r.id }}" {% if selected_run and selected_run.id == r.id %}selected{% endif %}>
+              Scan #{{ r.id }} &mdash; {{ r.baseline_name }} ({{ r.scan_completed_at }})
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label small text-secondary fw-semibold">Filter by Integrity Status</label>
+        <select name="status" class="form-select fivs-input">
+          <option value="ALL" {% if status_filter == 'ALL' %}selected{% endif %}>All Statuses</option>
+          {% for st in integrity_statuses %}
+            <option value="{{ st }}" {% if status_filter == st %}selected{% endif %}>{{ st }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <button type="submit" class="btn btn-primary w-100">Apply Filter</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if selected_run %}
+<div class="fivs-callout callout-blue mb-4">
+  <strong>Forensic Interpretation:</strong> For <strong>MODIFIED</strong> files, the current hash is highlighted in yellow. A hash mismatch confirms the file's byte contents changed since baseline creation, which could be intentional maintenance or unauthorized modification. Review and document each change below.
+</div>
+
+<div class="fivs-card">
+  <div class="fivs-card-header">
+    <h2 class="fivs-card-title">Comparison Table &mdash; {{ selected_run.baseline_name }} (Scan #{{ selected_run.id }})</h2>
+    <span class="small text-secondary">{{ filtered_results | length }} record(s)</span>
+  </div>
+  <div class="table-responsive">
+    <table class="fivs-table">
+      <thead>
+        <tr>
+          <th>File</th>
+          <th>Result</th>
+          <th>Original vs Current Hash</th>
+          <th>Original vs Current Size</th>
+          <th>Original vs Current Modified Time</th>
+          <th>Review Status &amp; Explanation</th>
+          <th class="text-end">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if filtered_results %}
+          {% for item in filtered_results %}
+            <tr id="row-result-{{ item.id }}">
+              <td>
+                <div class="fw-bold text-light">{{ item.file_name }}</div>
+                <div class="mono-path small text-secondary">{{ item.file_path }}</div>
+              </td>
+              <td>
+                {% if item.integrity_status == 'UNCHANGED' %}
+                  <span class="status-pill status-unchanged">UNCHANGED</span>
+                {% elif item.integrity_status == 'MODIFIED' %}
+                  <span class="status-pill status-modified">MODIFIED</span>
+                {% elif item.integrity_status == 'MISSING' %}
+                  <span class="status-pill status-missing">MISSING</span>
+                {% elif item.integrity_status == 'NEW FILE' %}
+                  <span class="status-pill status-new">NEW FILE</span>
+                {% else %}
+                  <span class="status-pill status-error">ERROR</span>
+                {% endif %}
+              </td>
+              <td>
+                <div class="small text-secondary mb-1">Original:
+                  {% if item.baseline_hash %}
+                    <span class="mono-hash" title="{{ item.baseline_hash }}">{{ item.baseline_hash[:24] }}...</span>
+                  {% else %}
+                    <span>N/A</span>
+                  {% endif %}
+                </div>
+                <div class="small text-secondary">Current:
+                  {% if item.current_hash %}
+                    <span class="mono-hash {% if item.integrity_status == 'MODIFIED' %}hash-changed{% endif %}" title="{{ item.current_hash }}">{{ item.current_hash[:24] }}...</span>
+                  {% else %}
+                    <span>N/A</span>
+                  {% endif %}
+                </div>
+                {% if item.integrity_status == 'MODIFIED' %}
+                  <div class="small text-warning mt-1">File contents have changed since baseline.</div>
+                {% endif %}
+              </td>
+              <td class="small text-nowrap">
+                <div>Orig: {{ item.baseline_size ~ ' B' if item.baseline_size is not none else 'N/A' }}</div>
+                <div>Curr: {{ item.current_size ~ ' B' if item.current_size is not none else 'N/A' }}</div>
+              </td>
+              <td class="small text-nowrap">
+                <div>Orig: {{ item.baseline_modified_time or 'N/A' }}</div>
+                <div>Curr: {{ item.current_modified_time or 'N/A' }}</div>
+              </td>
+              <td>
+                <span class="status-pill review-badge {% if item.review_status == 'Expected Change' %}status-expected{% elif item.review_status == 'Unexpected Change' %}status-unexpected{% elif item.review_status == 'Reviewed' %}status-reviewed{% else %}status-pending{% endif %}">
+                  {{ item.review_status }}
+                </span>
+                <div class="small text-secondary mt-1 review-explanation">{{ item.explanation or 'No analyst explanation recorded.' }}</div>
+              </td>
+              <td class="text-end">
+                <button type="button"
+                        class="btn btn-sm btn-outline-primary open-review-btn"
+                        data-id="{{ item.id }}"
+                        data-file="{{ item.file_name }}"
+                        data-result="{{ item.integrity_status }}"
+                        data-orig-hash="{{ item.baseline_hash or 'N/A' }}"
+                        data-curr-hash="{{ item.current_hash or 'N/A' }}"
+                        data-status="{{ item.review_status }}"
+                        data-explanation="{{ item.explanation }}">
+                  Review
+                </button>
+              </td>
+            </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td colspan="7" class="text-center py-4 text-secondary">No files match the selected filter.</td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Review Modal -->
+<div class="modal fade" id="reviewChangeModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content fivs-modal">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold">Review Integrity Event: <span id="revFileTitle"></span></h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="revResultId">
+        <div class="p-3 rounded-3 bg-dark bg-opacity-50 border border-secondary-subtle mb-3 small">
+          <div class="mb-1"><strong>Result:</strong> <span id="revResultStatus"></span></div>
+          <div class="mb-1"><strong>Previous Hash:</strong> <div class="mono-hash w-100 mt-1" id="revOrigHash"></div></div>
+          <div><strong>Current Hash:</strong> <div class="mono-hash w-100 mt-1" id="revCurrHash"></div></div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label small text-secondary fw-semibold">Review Status</label>
+          <select id="revStatusSelect" class="form-select fivs-input">
+            {% for rs in review_statuses %}
+              <option value="{{ rs }}">{{ rs }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small text-secondary fw-semibold">Analyst Explanation</label>
+          <textarea id="revExplanationInput" rows="3" class="form-control fivs-input" placeholder="e.g. The file was intentionally updated during laboratory testing."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary fw-semibold" id="saveReviewBtn">Save Review</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="fivs-card">
+  <div class="fivs-card-body text-center py-5 text-secondary">
+    No verification scans exist yet. Run a scan in <a href="{{ url_for('verification_page') }}">Verify File Integrity</a> first.
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const modalEl = document.getElementById("reviewChangeModal");
+  if (!modalEl) return;
+  const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+
+  document.querySelectorAll(".open-review-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.getElementById("revResultId").value = btn.getAttribute("data-id");
+      document.getElementById("revFileTitle").textContent = btn.getAttribute("data-file");
+      document.getElementById("revResultStatus").textContent = btn.getAttribute("data-result");
+      document.getElementById("revOrigHash").textContent = btn.getAttribute("data-orig-hash");
+      document.getElementById("revCurrHash").textContent = btn.getAttribute("data-curr-hash");
+      document.getElementById("revStatusSelect").value = btn.getAttribute("data-status");
+      document.getElementById("revExplanationInput").value = btn.getAttribute("data-explanation") || "";
+      modal.show();
+    });
+  });
+
+  document.getElementById("saveReviewBtn").addEventListener("click", async () => {
+    const id = document.getElementById("revResultId").value;
+    const reviewStatus = document.getElementById("revStatusSelect").value;
+    const explanation = document.getElementById("revExplanationInput").value.trim();
+
+    const resp = await fetch(`/api/results/${id}/review`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ review_status: reviewStatus, explanation })
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      window.showFivsToast(data.error || "Failed to save review.", "danger");
+      return;
+    }
+    window.location.reload();
+  });
+});
+</script>
+{% endblock %}
